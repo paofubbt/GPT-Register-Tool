@@ -31,12 +31,16 @@ def refresh_local_quota_statuses(
     emails: list[str] | None = None,
     workers: int = 4,
     proxy: str | None = None,
+    proxy_pool: list[str] | None = None,
     timeout: int = 30,
     relogin_on_401: bool = False,
     relogin_timeout: int = 180,
     relogin_mode: str = "auto",
 ) -> dict[str, Any]:
     accounts = _local_quota_accounts(emails)
+    proxies = [str(item or "").strip() for item in (proxy_pool or []) if str(item or "").strip()]
+    if proxy and str(proxy).strip() not in proxies:
+        proxies.insert(0, str(proxy).strip())
     run_id = uuid.uuid4().hex
     _emit_account_batch_event(
         run_id,
@@ -52,6 +56,7 @@ def refresh_local_quota_statuses(
 
     def run(index: int, account: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         email = str(account.get("email") or "").strip()
+        account_proxy = proxies[index % len(proxies)] if proxies else proxy
         try:
             if is_permanently_deactivated(account):
                 probe = {
@@ -63,12 +68,12 @@ def refresh_local_quota_statuses(
                     "terminal": True,
                 }
             else:
-                probe = probe_account_liveness(account, proxy=proxy, timeout=timeout)
+                probe = probe_account_liveness(account, proxy=account_proxy, timeout=timeout)
             relogin: dict[str, Any] = {}
             if relogin_on_401 and _probe_is_token_invalid(probe) and email:
                 relogin = relogin_codex_account(
                     account,
-                    proxy=proxy,
+                    proxy=account_proxy,
                     timeout=max(int(relogin_timeout or timeout or 180), int(timeout or 30)),
                     mode=relogin_mode,
                 )
@@ -108,7 +113,7 @@ def refresh_local_quota_statuses(
             "completed" if result.get("ok") else "failed",
             account_ref=email,
             total=len(accounts),
-            detail=str(result.get("quota_status") or "检测完成"),
+            detail=_account_refresh_event_detail(result, relogin_on_401),
         )
         return index, result
 
@@ -160,6 +165,24 @@ def refresh_local_quota_statuses(
         "relogin_account_deactivated": relogin_deactivated,
         "results": results,
     }
+
+
+def _account_refresh_event_detail(result: dict[str, Any], relogin_on_401: bool) -> str:
+    relogin = result.get("relogin") if isinstance(result.get("relogin"), dict) else {}
+    if relogin.get("ok"):
+        mode = {
+            "oauth_refresh_token": "Refresh Token",
+            "web_session": "Cookie Session",
+            "chatgpt_email_otp": "邮箱验证码",
+            "codex_oauth_pkce": "Codex OAuth",
+        }.get(str(relogin.get("mode") or "").strip(), str(relogin.get("mode") or "自动恢复").strip())
+        return f"AT 重新生成成功 | 方式 {mode}"
+    if relogin:
+        return "AT 重新生成失败 | " + str(relogin.get("error") or result.get("quota_status") or "未知错误")
+    probe = result.get("probe") if isinstance(result.get("probe"), dict) else {}
+    if relogin_on_401 and probe.get("ok"):
+        return "AT 有效，已跳过重新生成"
+    return str(result.get("quota_status") or "检测完成")
 
 
 def _emit_account_batch_event(

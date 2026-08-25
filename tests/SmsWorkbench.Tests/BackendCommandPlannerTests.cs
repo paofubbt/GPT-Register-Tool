@@ -268,6 +268,24 @@ public sealed class BackendCommandPlannerTests
     }
 
     [Fact]
+    public void CreateAccessTokenRefresh_UsesAutoRecoveryAndProxyPool()
+    {
+        var plan = BackendCommandPlanner.CreateAccessTokenRefresh(
+            emails: new[] { "a@example.com", "b@example.com" },
+            workers: 2,
+            proxyPool: new[] { "http://proxy-one:8080", "http://proxy-two:8080" });
+
+        Assert.Contains("--refresh-local-quota", plan.Arguments);
+        Assert.Contains("--quota-auto-relogin", plan.Arguments);
+        Assert.Contains("--scan-relogin-mode", plan.Arguments);
+        Assert.Contains("auto", plan.Arguments);
+        Assert.Contains("--proxy-pool", plan.Arguments);
+        Assert.Contains("http://proxy-one:8080", plan.Arguments);
+        Assert.Contains(plan.Arguments, value => value.Contains("http://proxy-two:8080", StringComparison.Ordinal));
+        Assert.Single(plan.TempFiles);
+    }
+
+    [Fact]
     public void CreateQuotaUsageProbe_IncludesEmail()
     {
         var plan = BackendCommandPlanner.CreateQuotaUsageProbe(
@@ -503,6 +521,21 @@ public sealed class BackendCommandPlannerTests
         BackendCommandPlanner.AppendProxyPool(args, new[] { "http://p1:8080", "http://p2:8080" });
         Assert.Contains("--proxy", args);
         Assert.Contains("--proxy-pool", args);
+    }
+
+    [Fact]
+    public void CreatePromotionCheck_MultipleProxies_ForwardsCompleteRotationPool()
+    {
+        BackendCommandPlan plan = BackendCommandPlanner.CreatePromotionCheck(
+            new[] { "one@example.com", "two@example.com" },
+            2,
+            new[] { "http://p1:8080", "http://p2:8080" });
+
+        string[] arguments = plan.Arguments.ToArray();
+        int scalarIndex = Array.IndexOf(arguments, "--proxy");
+        int poolIndex = Array.IndexOf(arguments, "--proxy-pool");
+        Assert.Equal("http://p1:8080", arguments[scalarIndex + 1]);
+        Assert.Equal("http://p1:8080" + Environment.NewLine + "http://p2:8080", arguments[poolIndex + 1]);
     }
 
     [Fact]

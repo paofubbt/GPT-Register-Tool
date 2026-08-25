@@ -19,9 +19,11 @@ from curl_cffi import requests as curl_requests
 from .auth_headers import auth_impersonate, chatgpt_headers
 from .account_liveness import account_chatgpt_id
 from .phone_proxy import normalize_proxy_url, redact_proxy_url as _redact_proxy_url
+from .proxy_entry import infer_region
 
 ACCOUNTS_CHECK_PATH = "/backend-api/accounts/check/v4-2023-04-27"
 ACCOUNTS_CHECK_URL = f"https://chatgpt.com{ACCOUNTS_CHECK_PATH}"
+PROXY_LOCATION_URL = "http://ip-api.com/json/?fields=status,country,countryCode,regionName,query"
 
 
 def _account_token(account: Any) -> str:
@@ -122,6 +124,35 @@ def promotion_status_label(result: dict[str, Any]) -> str:
     return "Free·无优惠"
 
 
+def probe_proxy_location(proxy: str | None, timeout: int = 10) -> dict[str, str]:
+    """Resolve the actual egress IP and region through one assigned proxy."""
+    normalized_proxy = normalize_proxy_url(proxy)
+    if not normalized_proxy:
+        return {}
+    proxies = {"http": normalized_proxy, "https": normalized_proxy}
+    try:
+        response = curl_requests.get(
+            PROXY_LOCATION_URL,
+            proxies=proxies,
+            timeout=max(3, min(int(timeout or 10), 10)),
+            impersonate=auth_impersonate(),
+            allow_redirects=False,
+        )
+        if int(getattr(response, "status_code", 0) or 0) != 200:
+            return {}
+        body = response.json()
+        if not isinstance(body, dict) or str(body.get("status") or "").lower() != "success":
+            return {}
+        return {
+            "ip": str(body.get("query") or "").strip(),
+            "country": str(body.get("country") or "").strip(),
+            "country_code": str(body.get("countryCode") or "").strip().upper(),
+            "region": str(body.get("regionName") or "").strip(),
+        }
+    except Exception:
+        return {}
+
+
 def check_account_promotion(
     account: Any,
     proxy: str | None = None,
@@ -176,6 +207,7 @@ def refresh_promotion_statuses(
     emails: list[str] | None = None,
     workers: int = 4,
     proxy: str | None = None,
+    proxy_pool: list[str] | None = None,
     timeout: int = 20,
 ) -> dict[str, Any]:
     """Probe plan/promotion for saved accounts and persist ``promotion_status``."""
@@ -200,31 +232,49 @@ def refresh_promotion_statuses(
         accounts.append(data)
 
     max_workers = max(1, min(int(workers or 1), 16, len(accounts) or 1))
+    proxies = [str(item or "").strip() for item in (proxy_pool or []) if str(item or "").strip()]
+    if not proxies and str(proxy or "").strip():
+        proxies = [str(proxy).strip()]
+    proxies = list(dict.fromkeys(proxies))
     results: list[dict[str, Any]] = []
     run_id = uuid.uuid4().hex
     _emit_account_batch_event(run_id, "batch_started", "running", total=len(accounts), detail="账号优惠检测开始")
 
-    def run(account: dict[str, Any]) -> dict[str, Any]:
+    def run(account: dict[str, Any], account_proxy: str | None) -> dict[str, Any]:
         email = str(account.get("email") or "").strip().lower()
+        proxy_label = _redact_proxy_url(account_proxy, empty_placeholder="DIRECT")
+        proxy_country = infer_region(normalize_proxy_url(account_proxy)) or "未知"
         try:
-            probe = check_account_promotion(account, proxy=proxy, timeout=timeout)
+            probe = check_account_promotion(account, proxy=account_proxy, timeout=timeout)
             label = str(probe.get("promotion_status") or "")
             persisted = mark_promotion_status(email, label, promotion_result=probe) if email else False
             result = {"email": email, "ok": bool(probe.get("ok")), "promotion_status": label, "persisted": bool(persisted), "probe": probe}
         except Exception as exc:
             result = {"email": email, "ok": False, "promotion_status": "检测失败", "persisted": False, "probe": {"ok": False, "error": str(exc)[:200]}}
+        location = probe_proxy_location(account_proxy, timeout=timeout) if result.get("ok") else {}
+        resolved_country = str(location.get("country_code") or proxy_country).strip() or "未知"
+        resolved_region = str(location.get("region") or location.get("country") or "").strip()
+        result["proxy"] = proxy_label
+        result["proxy_ip"] = str(location.get("ip") or "").strip()
+        result["proxy_country"] = resolved_country
+        result["proxy_region"] = resolved_region
+        egress = result["proxy_ip"] or "未知"
+        area = f"{resolved_country} / {resolved_region}" if resolved_region else resolved_country
         _emit_account_batch_event(
             run_id,
             "account_completed",
             "completed" if result.get("ok") else "failed",
             account_ref=email,
             total=len(accounts),
-            detail=str(result.get("promotion_status") or "检测完成"),
+            detail=f"{result.get('promotion_status') or '检测完成'} | 出口 {egress} | 地区 {area} | 代理 {proxy_label}",
         )
         return result
 
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
-        futures = [executor.submit(run, account) for account in accounts]
+        futures = [
+            executor.submit(run, account, proxies[index % len(proxies)] if proxies else None)
+            for index, account in enumerate(accounts)
+        ]
         for future in as_completed(futures):
             results.append(future.result())
 

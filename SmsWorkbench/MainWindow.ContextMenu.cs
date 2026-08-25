@@ -115,6 +115,9 @@ namespace SmsWorkbench
         private void CtxCheckAccountAlive_Click(object sender, RoutedEventArgs e)
             => RunUiTask(CtxCheckAccountAliveAsync);
 
+        private void CtxRefreshAccessToken_Click(object sender, RoutedEventArgs e)
+            => RefreshAccessToken_Click(sender, e);
+
         private async Task CtxCheckAccountAliveAsync()
         {
             if (AccountGrid?.SelectedItem is not PoolRow row || string.IsNullOrWhiteSpace(row.Identifier))

@@ -76,6 +76,76 @@ def test_refresh_promotion_statuses_emits_terminal_event_per_account(monkeypatch
     assert all(event["total"] == 2 for event in terminal)
 
 
+def test_refresh_promotion_statuses_rotates_one_proxy_per_account_without_retry(monkeypatch):
+    calls = []
+    location_calls = []
+    proxies = [
+        "http://user-region-JP:secret@jp-proxy.example:8080",
+        "http://user-region-US:secret@us-proxy.example:8080",
+    ]
+    monkeypatch.setattr("sms_tool.storage.get_account_record", lambda email: {"email": email, "access_token": "at"})
+    monkeypatch.setattr("sms_tool.storage.mark_promotion_status", lambda *args, **kwargs: True)
+
+    def probe(account, *, proxy=None, **_kwargs):
+        calls.append((account["email"], proxy))
+        return {"ok": True, "promotion_status": "Free"}
+
+    monkeypatch.setattr(account_promotion, "check_account_promotion", probe)
+    monkeypatch.setattr(
+        account_promotion,
+        "probe_proxy_location",
+        lambda proxy, **_kwargs: location_calls.append(proxy) or {
+            "ip": "203.0.113.10" if "JP" in proxy else "203.0.113.20",
+            "country": "Japan" if "JP" in proxy else "United States",
+            "country_code": "JP" if "JP" in proxy else "US",
+            "region": "Tokyo" if "JP" in proxy else "California",
+        },
+    )
+
+    result = account_promotion.refresh_promotion_statuses(
+        ["one@example.com", "two@example.com", "three@example.com"],
+        workers=3,
+        proxy_pool=proxies,
+    )
+
+    assert sorted(calls) == sorted([
+        ("one@example.com", proxies[0]),
+        ("two@example.com", proxies[1]),
+        ("three@example.com", proxies[0]),
+    ])
+    by_email = {item["email"]: item for item in result["results"]}
+    assert by_email["one@example.com"]["proxy_country"] == "JP"
+    assert by_email["two@example.com"]["proxy_country"] == "US"
+    assert by_email["one@example.com"]["proxy_ip"] == "203.0.113.10"
+    assert by_email["one@example.com"]["proxy_region"] == "Tokyo"
+    assert "secret" not in by_email["one@example.com"]["proxy"]
+    assert len(calls) == 3
+    assert sorted(location_calls) == sorted([proxies[0], proxies[1], proxies[0]])
+
+
+def test_refresh_promotion_statuses_does_not_probe_location_after_failed_check(monkeypatch):
+    monkeypatch.setattr("sms_tool.storage.get_account_record", lambda email: {"email": email, "access_token": "at"})
+    monkeypatch.setattr("sms_tool.storage.mark_promotion_status", lambda *args, **kwargs: True)
+    monkeypatch.setattr(
+        account_promotion,
+        "check_account_promotion",
+        lambda account, **kwargs: {"ok": False, "promotion_status": "HTTP 429"},
+    )
+    monkeypatch.setattr(
+        account_promotion,
+        "probe_proxy_location",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("location lookup must not run")),
+    )
+
+    result = account_promotion.refresh_promotion_statuses(
+        ["failed@example.com"],
+        workers=1,
+        proxy_pool=["http://user-region-JP:secret@proxy.example:8080"],
+    )
+
+    assert result["results"][0]["proxy_ip"] == ""
+
+
 def test_parse_missing_accounts():
     assert parse_accounts_check({})["ok"] is False
 

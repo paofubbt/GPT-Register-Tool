@@ -247,6 +247,26 @@ namespace SmsWorkbench
             RunAccountBatchBackend(plan.TaskName, plan.Arguments.ToList(), "account_scan", rows.Count);
         }
 
+        private void RefreshAccessToken_Click(object sender, RoutedEventArgs e)
+        {
+            var rows = SelectedRowsOrCurrent()
+                .Where(r => r != null && !string.IsNullOrWhiteSpace(r.Identifier))
+                .GroupBy(r => r.Identifier.Trim(), StringComparer.OrdinalIgnoreCase)
+                .Select(group => group.First())
+                .ToList();
+            if (rows.Count == 0)
+            {
+                ShowThemedInfoDialog("刷新 AT", "请先勾选或选中需要检查并刷新 AT 的账号。");
+                return;
+            }
+
+            var plan = BackendCommandPlanner.CreateAccessTokenRefresh(
+                rows.Select(r => r.Identifier.Trim()).ToList(),
+                Math.Min(DefaultWorkerCount(), rows.Count),
+                GetRegistrationProxyPool());
+            RunAccountBatchBackend(plan.TaskName, plan.Arguments.ToList(), "account_scan", rows.Count);
+        }
+
         private void CheckPromotion_Click(object sender, RoutedEventArgs e)
         {
             var rows = SelectedRowsOrCurrent()
@@ -263,7 +283,7 @@ namespace SmsWorkbench
             var plan = BackendCommandPlanner.CreatePromotionCheck(
                 rows.Select(r => r.Identifier.Trim()).ToList(),
                 DefaultWorkerCount(),
-                GetLivenessProxyPool());
+                GetRegistrationProxyPool());
             RunAccountBatchBackend(plan.TaskName, plan.Arguments.ToList(), "account_promotion", rows.Count);
         }
 

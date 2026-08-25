@@ -9,6 +9,7 @@ the legacy CLI's replaceable hooks explicit so tests can keep patching
 from __future__ import annotations
 
 import json
+import re
 import sys
 import webbrowser
 from collections.abc import Callable
@@ -216,10 +217,17 @@ def check_promotion(args: Any, ctx: AccountCommandContext) -> None:
     emails = unique_emails(emails)
     if not emails:
         emails = [str(row.get("email") or "").strip() for row in ctx.list_paypal_accounts()]
+    raw_pool = str(getattr(args, "proxy_pool", "") or "").strip()
+    proxy_pool = [item.strip() for item in re.split(r"[\r\n,;]+", raw_pool) if item.strip()]
+    primary = str(getattr(args, "proxy", "") or "").strip()
+    if primary:
+        proxy_pool.insert(0, primary)
+    proxy_pool = list(dict.fromkeys(proxy_pool))
     result = refresh_promotion_statuses(
         emails=emails,
         workers=max(1, int(args.quota_workers or args.workers or 4)),
         proxy=args.proxy,
+        proxy_pool=proxy_pool,
         timeout=max(5, int(args.refresh_timeout or 20)),
     )
     from ..desktop_ipc import emit_result
@@ -242,6 +250,12 @@ def refresh_cpa_quota(args: Any, ctx: AccountCommandContext) -> None:
     emails = unique_emails(emails)
     if not emails:
         emails = [str(row.get("email") or "").strip() for row in ctx.list_paypal_accounts()]
+    raw_pool = str(getattr(args, "proxy_pool", "") or "").strip()
+    proxy_pool = [item.strip() for item in re.split(r"[\r\n,;]+", raw_pool) if item.strip()]
+    primary = str(getattr(args, "proxy", "") or "").strip()
+    if primary:
+        proxy_pool.insert(0, primary)
+    proxy_pool = list(dict.fromkeys(proxy_pool))
     quota_mode = "local" if getattr(args, "refresh_local_quota", False) else str(getattr(args, "quota_mode", "local") or "local")
     if quota_mode == "cpa":
         result = refresh_cpa_quota_statuses(
@@ -256,6 +270,7 @@ def refresh_cpa_quota(args: Any, ctx: AccountCommandContext) -> None:
             emails=emails,
             workers=max(1, int(args.quota_workers or args.workers or 4)),
             proxy=args.proxy,
+            proxy_pool=proxy_pool,
             timeout=max(5, int(args.refresh_timeout or 30)),
             relogin_on_401=bool(getattr(args, "quota_auto_relogin", False)),
             relogin_timeout=max(30, int(getattr(args, "quota_relogin_timeout", 180) or 180)),

@@ -107,4 +107,21 @@ namespace SmsWorkbench
         private static string First(params string[] values)
             => values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value))?.Trim() ?? "";
     }
+
+    public static class BackendProgressEventFormatter
+    {
+        public static string OperatorLogLine(BackendProgressEvent progress)
+        {
+            if (progress == null
+                || !string.Equals(progress.Domain, "account_promotion", StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(progress.Stage, "account_completed", StringComparison.OrdinalIgnoreCase))
+                return "";
+            string account = (progress.AccountRef ?? "").Trim();
+            string detail = (progress.Detail ?? "").Trim();
+            if (account.Length == 0) return detail.Length > 0 ? "优惠检测：" + detail : "";
+            return detail.Length > 0
+                ? $"优惠检测：{account} | {detail}"
+                : $"优惠检测：{account}";
+        }
+    }
 }

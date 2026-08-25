@@ -255,6 +255,41 @@ namespace SmsWorkbench
                 TemporaryFiles: tempFiles);
         }
 
+        public static BackendCommandPlan CreateAccessTokenRefresh(
+            IReadOnlyList<string> emails,
+            int workers,
+            IReadOnlyList<string> proxyPool,
+            string tempDirectory = null)
+        {
+            List<string> targets = RequireEmails(emails);
+            var args = new List<string>
+            {
+                "--refresh-local-quota",
+                "--quota-workers", Count(workers),
+                "--refresh-timeout", "90",
+                "--quota-auto-relogin",
+                "--quota-relogin-timeout", "300",
+                "--scan-relogin-mode", "auto",
+            };
+            var tempFiles = new List<string>();
+            if (targets.Count > 1)
+            {
+                string emailFile = WriteEmailFile(tempDirectory, "refresh_at_emails_", targets);
+                tempFiles.Add(emailFile);
+                args.AddRange(new[] { "--email-file", emailFile });
+            }
+            else
+            {
+                args.AddRange(new[] { "--email", targets[0] });
+            }
+            AppendProxyPool(args, proxyPool);
+            return new BackendCommandPlan(
+                "刷新 AT(" + Count(targets.Count) + ")",
+                args,
+                TemporaryFiles: tempFiles,
+                TimeoutMilliseconds: 900000);
+        }
+
         public static BackendCommandPlan CreateChangeEmail(
             IReadOnlyList<string> emails,
             string provider,

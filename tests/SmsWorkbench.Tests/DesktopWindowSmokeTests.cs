@@ -235,6 +235,8 @@ public sealed class DesktopWindowSmokeTests
             VerifyAccountScanSummary(main);
 
             var accountGrid = Assert.IsType<DataGrid>(main.FindName("AccountGrid"));
+            var refreshAccessTokenButton = Assert.IsType<Button>(main.FindName("RefreshAccessTokenButton"));
+            Assert.Equal("刷新 AT", System.Windows.Automation.AutomationProperties.GetName(refreshAccessTokenButton));
             Assert.DoesNotContain(
                 FindVisualChildren<TextBlock>(main),
                 textBlock => textBlock.Text == "重新生成支付链接");

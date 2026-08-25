@@ -438,6 +438,16 @@
                     <TextBlock Grid.Column="1" Text="账号测活" Style="{StaticResource SidebarLabelStyle}" FontSize="15" Foreground="{DynamicResource TextMain}"/>
                   </Grid>
                 </Button>
+                <Button x:Name="RefreshAccessTokenButton" AutomationProperties.Name="刷新 AT" Style="{StaticResource SidebarNavButtonStyle}" Click="RefreshAccessToken_Click" ToolTip="检查选中账号；AT 失效时自动重新生成">
+                  <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <Border Width="32" Height="32" CornerRadius="4" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" VerticalAlignment="Center">
+                      <Path Width="17" Height="17" Stretch="Uniform" Stroke="{DynamicResource TextSub}" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Fill="Transparent" HorizontalAlignment="Center" VerticalAlignment="Center"
+                            Data="M21 12a9 9 0 1 1-2.64-6.36 M21 3v6h-6 M12 8v4l3 2"/>
+                    </Border>
+                    <TextBlock Grid.Column="1" Text="刷新 AT" Style="{StaticResource SidebarLabelStyle}" FontSize="15" Foreground="{DynamicResource TextMain}"/>
+                  </Grid>
+                </Button>
                 <Button Style="{StaticResource SidebarNavButtonStyle}" Click="CheckPromotion_Click">
                   <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -789,6 +799,12 @@
                     <MenuItem.Icon>
                       <Path Width="14" Height="14" Stretch="Uniform" Stroke="{DynamicResource TextSub}" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Fill="Transparent"
                             Data="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8 M21 3v5h-5"/>
+                    </MenuItem.Icon>
+                  </MenuItem>
+                  <MenuItem Header="刷新选中账号 AT" Click="CtxRefreshAccessToken_Click" Style="{StaticResource AccountContextMenuItemStyle}">
+                    <MenuItem.Icon>
+                      <Path Width="14" Height="14" Stretch="Uniform" Stroke="{DynamicResource TextSub}" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Fill="Transparent"
+                            Data="M21 12a9 9 0 1 1-2.64-6.36 M21 3v6h-6 M12 8v4l3 2"/>
                     </MenuItem.Icon>
                   </MenuItem>
                   <Separator/>

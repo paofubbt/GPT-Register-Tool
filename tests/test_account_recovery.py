@@ -71,6 +71,59 @@ def test_refresh_local_quota_statuses_emits_terminal_event_per_account(monkeypat
     assert all(event["total"] == 2 for event in terminal)
 
 
+def test_refresh_local_quota_statuses_rotates_proxy_per_account(monkeypatch):
+    accounts = [
+        {"email": "a@example.com", "access_token": "at-a"},
+        {"email": "b@example.com", "access_token": "at-b"},
+        {"email": "c@example.com", "access_token": "at-c"},
+    ]
+    seen = []
+    monkeypatch.setattr(account_recovery, "_local_quota_accounts", lambda emails: accounts)
+    monkeypatch.setattr(
+        account_recovery,
+        "probe_account_liveness",
+        lambda account, proxy=None, **kwargs: seen.append((account["email"], proxy))
+        or {"ok": True, "quota_status": "active"},
+    )
+    monkeypatch.setattr(account_recovery, "mark_quota_status", lambda *args, **kwargs: True)
+
+    result = account_recovery.refresh_local_quota_statuses(
+        [account["email"] for account in accounts],
+        workers=1,
+        proxy_pool=["http://proxy-one:8080", "http://proxy-two:8080"],
+    )
+
+    assert result["ok"]
+    assert seen == [
+        ("a@example.com", "http://proxy-one:8080"),
+        ("b@example.com", "http://proxy-two:8080"),
+        ("c@example.com", "http://proxy-one:8080"),
+    ]
+
+
+def test_refresh_local_quota_statuses_event_explains_valid_at_skip(monkeypatch):
+    events = []
+    monkeypatch.setenv("SMSWORKBENCH_EVENTS", "1")
+    monkeypatch.setattr("sms_tool.desktop_ipc.emit_event", lambda payload, enabled=None: events.append(payload) or True)
+    monkeypatch.setattr(account_recovery, "_local_quota_accounts", lambda emails: [
+        {"email": "valid@example.com", "access_token": "valid-at"},
+    ])
+    monkeypatch.setattr(
+        account_recovery,
+        "probe_account_liveness",
+        lambda account, **kwargs: {"ok": True, "status_code": 200, "quota_status": "active"},
+    )
+    monkeypatch.setattr(account_recovery, "mark_quota_status", lambda *args, **kwargs: True)
+
+    account_recovery.refresh_local_quota_statuses(
+        ["valid@example.com"],
+        relogin_on_401=True,
+    )
+
+    completed = next(event for event in events if event.get("stage") == "account_completed")
+    assert completed["detail"] == "AT 有效，已跳过重新生成"
+
+
 def test_refresh_local_quota_statuses_recovers_401():
     with (
         patch.object(account_recovery, "get_account_record", return_value={"email": "ok@example.com", "access_token": "old_at"}),

@@ -185,6 +185,9 @@ namespace SmsWorkbench
                     task.Info = progressEvent.Detail.Length > 0
                         ? $"{progressEvent.Stage}: {progressEvent.Detail}"
                         : progressEvent.Stage;
+                    string operatorLog = BackendProgressEventFormatter.OperatorLogLine(progressEvent);
+                    if (operatorLog.Length > 0)
+                        Log(operatorLog);
                     return;
                 }
                 CaptureBackendLine(line.Text);

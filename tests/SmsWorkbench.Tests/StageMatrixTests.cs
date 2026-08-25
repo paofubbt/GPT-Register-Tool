@@ -3,6 +3,23 @@ namespace SmsWorkbench.Tests;
 public sealed class StageMatrixTests
 {
     [Fact]
+    public void PromotionAccountCompletion_FormatsOperatorLogLine()
+    {
+        var progress = new BackendProgressEvent(
+            "account_promotion",
+            "run-1",
+            "one@example.com",
+            "",
+            "account_completed",
+            "completed",
+            "Free | 出口 203.0.113.10 | 地区 JP / Tokyo | 代理 http://***:***@proxy.example:8080");
+
+        Assert.Equal(
+            "优惠检测：one@example.com | Free | 出口 203.0.113.10 | 地区 JP / Tokyo | 代理 http://***:***@proxy.example:8080",
+            BackendProgressEventFormatter.OperatorLogLine(progress));
+    }
+
+    [Fact]
     public void ParserParsesVersionTwoEventAndRejectsPlainOutput()
     {
         const string line = "@@SMSWORKBENCH_V2@@{\"schema\":\"smsworkbench.ipc.v2\",\"version\":2,\"type\":\"event\",\"run_id\":\"r1\",\"sequence\":7,\"timestamp_ms\":123,\"terminal\":false,\"payload\":{\"domain\":\"registration\",\"run_id\":\"r1\",\"account_ref\":\"a@example.test\",\"stage\":\"email_otp_wait\",\"status\":\"running\",\"detail\":\"waiting\",\"attempt\":2,\"max_attempts\":3,\"country\":\"US\",\"total\":12}}";
